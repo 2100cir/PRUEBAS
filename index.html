@@ -135,7 +135,11 @@
   }
   .char-counter.over{ color:#b3261e; font-weight:700; }
   .row2{ display:grid; grid-template-columns: auto 1fr; gap:8px; }
-  .row3{ display:grid; grid-template-columns: 1fr 1fr 1.2fr; gap:6px; }
+  .row3{ display:grid; grid-template-columns: minmax(0,1.1fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,2fr); gap:6px; }
+  @media (max-width:560px){
+    .row3{ grid-template-columns: 1fr 1fr 1fr; }
+    .row3 > :last-child{ grid-column: 1 / -1; }
+  }
 
   .field.dirty input, .field.dirty select, .field.dirty .rich-field{
     border-color:#b4790f; background:#fff8ec;
@@ -168,6 +172,7 @@
 
   /* ===== DIETA dentro de OTROS ===== */
   .field label.otros-label{ display:flex; align-items:center; justify-content:space-between; gap:6px; }
+  .otros-selects{ display:flex; gap:4px; align-items:center; }
   .field .dieta-select{
     width:auto; max-width:190px; padding:2px 4px; font-size:.72rem;
     text-transform:none; letter-spacing:0; color:var(--texto);
@@ -258,7 +263,7 @@
 </div>
 
 <script>
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzmPVJIp-K9Eji1IaM7FaewjokzO0D4PVzZGajxB_bUh0jrFncrTG7DNbWvp0KfvaE/exec';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyGPECnrZXJjm7LUHoQejHJyGhQAALBTSJx-VdF2a3m05C0icbOY4m3NM_IeocSDqQ/exec';
 
 const FIELD_LABELS = {
   nombre: 'Nombre (edad)',
@@ -301,11 +306,14 @@ const DIETAS_EXTRA = ['', ' coro', ' dm', ' prot hepática', ' prot renal'];
 const DIETAS = [];
 DIETAS_BASE.forEach(b => DIETAS_EXTRA.forEach(x => DIETAS.push(b + x)));
 
-// Detecta "Dieta: <tipo>" en el texto (también el que ya estaba escrito a mano)
-function dietaRegex(){
-  const alts = DIETAS.slice().sort((a, b) => b.length - a.length).map(d =>
+// Tipos de oxígeno (desplegable "O2" dentro de OTROS)
+const O2_TIPOS = ['GN', 'VMK', 'Reservorio'];
+
+// Detecta "<prefijo>: <tipo>" en el texto (también el que ya estaba escrito a mano)
+function lineaRegex(prefijoPatron, opciones){
+  const alts = opciones.slice().sort((a, b) => b.length - a.length).map(d =>
     d.replace(/í/g, '[íi]').replace(/á/g, '[áa]').replace(/ /g, '\\s+'));
-  return new RegExp('Dieta:\\s*(' + alts.join('|') + ')(?![A-Za-zÁÉÍÓÚáéíóúñ])', 'i');
+  return new RegExp(prefijoPatron + ':\\s*(' + alts.join('|') + ')(?![A-Za-zÁÉÍÓÚáéíóúñ])', 'i');
 }
 
 let roomsData = [];
@@ -547,11 +555,14 @@ function renderBed(roomCode, bedLetter, bed){
   row3.className = 'row3';
   row3.appendChild(makeField(roomCode, 'viaTipo', bed.viaTipo));
   row3.appendChild(makeField(roomCode, 'viaFecha', bed.viaFecha));
+  // El O2 está entre la fecha de la vía y el SV; su valor se guarda en OTROS ("O2: GN")
+  const otrosBox = makeField(roomCode, 'otros', bed.otros, bed.otrosHtml);
+  row3.appendChild(makeO2Field(roomCode, bed, otrosBox.querySelector('.rich-field')));
   row3.appendChild(makeSvField(roomCode, bed.svFechaExtra, bed.svCheck));
   wrap.appendChild(row3);
 
   wrap.appendChild(makeField(roomCode, 'pte', bed.pte, bed.pteHtml));
-  wrap.appendChild(makeField(roomCode, 'otros', bed.otros, bed.otrosHtml));
+  wrap.appendChild(otrosBox);
 
   return wrap;
 }
@@ -662,7 +673,7 @@ function makeField(roomCode, field, value, htmlValue, isRich, grow, isInlineName
 
     box.appendChild(div);
     attachCapacity(div, field, box);
-    if(field === 'otros') attachDietaSelect(div, label, box);
+    if(field === 'otros') attachOtrosSelects(div, label);
     return box;
   }
 
@@ -706,26 +717,77 @@ function makeField(roomCode, field, value, htmlValue, isRich, grow, isInlineName
   return box;
 }
 
-// Desplegable de dieta en la cabecera de OTROS. Escribe "Dieta: <tipo>" dentro
-// del propio texto de OTROS, en letra pequeña (11 pt en el Sheet). Si ya había
-// una dieta escrita, la sustituye; si no, la añade en la primera línea.
-function attachDietaSelect(div, label, box){
+// Desplegables de OTROS (dieta y O2). Cada uno escribe una línea "<Prefijo>: <tipo>"
+// dentro del propio texto de OTROS, en letra pequeña (11 pt en el Sheet). Si ya había
+// una línea de ese tipo, la sustituye; si no, la añade al principio.
+function attachOtrosSelects(div, label){
   label.classList.add('otros-label');
+  const wrap = document.createElement('span');
+  wrap.className = 'otros-selects';
+  label.appendChild(wrap);
+  attachLineSelect(div, wrap, 'Dieta', 'Dieta', DIETAS, 'Dieta…',
+    'Tipo de dieta (se escribe en OTROS con letra pequeña)');
+}
+
+// Campo O2 de la fila de vía: GN / VMK / Reservorio.
+// - Si la cama tiene celda de O2 en el Sheet (el servidor envía el campo "o2"), se guarda ahí.
+// - Si no (camas V, de momento), se escribe como línea "O2: <tipo>" dentro de OTROS.
+function makeO2Field(roomCode, bed, otrosDiv){
+  const box = document.createElement('div');
+  box.className = 'field';
+  const label = document.createElement('label');
+  label.textContent = 'O2';
+  box.appendChild(label);
+
+  if(!Object.prototype.hasOwnProperty.call(bed, 'o2')){
+    attachLineSelect(otrosDiv, box, 'O2', '[O0]2', O2_TIPOS, '—',
+      'Oxígeno: GN, VMK o reservorio (se guarda en OTROS con letra pequeña)', 'o2-select');
+    return box;
+  }
+
   const select = document.createElement('select');
-  select.className = 'dieta-select';
-  select.title = 'Tipo de dieta (se escribe en OTROS con letra pequeña)';
+  select.className = 'o2-select';
+  const actual = String(bed.o2 || '').trim();
+  const opciones = [''].concat(O2_TIPOS);
+  if(actual && !opciones.some(o => norm(o) === norm(actual))) opciones.push(actual);   // no perder un valor raro del Sheet
+  opciones.forEach(opt => {
+    const o = document.createElement('option');
+    o.value = opt; o.textContent = opt || '—';
+    if(norm(actual) === norm(opt)) o.selected = true;
+    select.appendChild(o);
+  });
+  let lastSaved = select.value;
+  select.addEventListener('change', () => {
+    const val = select.value;
+    box.classList.add('dirty'); box.classList.remove('saved', 'error');
+    scheduleSave(roomCode, 'o2', val, box,
+      () => { lastSaved = val; },
+      () => { select.value = lastSaved; });
+  });
+  box.appendChild(select);
+  return box;
+}
+
+// Selector que escribe una línea "<Prefijo>: <tipo>" dentro del propio texto de OTROS,
+// en letra pequeña (11 pt en el Sheet). Si ya había una línea de ese tipo, la sustituye;
+// si no, la añade al principio. Lo usan la dieta (cabecera de OTROS) y el O2 de las camas
+// que todavía no tienen celda propia de O2.
+function attachLineSelect(div, host, prefijo, prefijoPatron, opciones, placeholder, title, cls){
+  const select = document.createElement('select');
+  select.className = cls || 'dieta-select';
+  select.title = title;
   const blank = document.createElement('option');
-  blank.value = ''; blank.textContent = 'Dieta…';
+  blank.value = ''; blank.textContent = placeholder;
   select.appendChild(blank);
-  DIETAS.forEach(d => {
+  opciones.forEach(d => {
     const o = document.createElement('option');
     o.value = d; o.textContent = d;
     select.appendChild(o);
   });
-  label.appendChild(select);
+  host.appendChild(select);
 
-  function findDieta(){
-    const re = dietaRegex();
+  function findLinea(){
+    const re = lineaRegex(prefijoPatron, opciones);
     const walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT);
     let n;
     while((n = walker.nextNode())){
@@ -735,13 +797,13 @@ function attachDietaSelect(div, label, box){
     const mAll = re.exec(div.textContent);
     return mAll ? { node: null, match: mAll } : null;   // partida en varios tramos de formato
   }
-  function dietaOf(m){
+  function opcionDe(m){
     const k = norm(m[1]);
-    return DIETAS.find(d => norm(d) === k) || '';
+    return opciones.find(d => norm(d) === k) || '';
   }
   function sync(){
-    const f = findDieta();
-    select.value = f ? dietaOf(f.match) : '';
+    const f = findLinea();
+    select.value = f ? opcionDe(f.match) : '';
   }
   function smallFont(text){
     const el = document.createElement('font');
@@ -752,19 +814,19 @@ function attachDietaSelect(div, label, box){
 
   select.addEventListener('change', () => {
     const wanted = select.value;
-    const f = findDieta();
+    const f = findLinea();
     if(f && !f.node){
       sync();
-      setStatus('La dieta está partida en varios formatos dentro de OTROS: edítala a mano', 'err');
+      setStatus('La línea de ' + prefijo + ' está partida en varios formatos dentro de OTROS: edítala a mano', 'err');
       return;
     }
-    const newText = wanted ? 'Dieta: ' + wanted : '';
+    const newText = wanted ? prefijo + ': ' + wanted : '';
     if(f){
       const parent = f.node.parentNode;
       const whole = f.match.index === 0 && f.match[0].length === f.node.textContent.length;
       if(newText && whole && parent !== div && parent.nodeName === 'FONT' &&
          parent.getAttribute('size') === '1' && parent.textContent === f.node.textContent){
-        f.node.textContent = newText;            // ya era una dieta en letra pequeña: solo cambia el texto
+        f.node.textContent = newText;            // ya era una línea en letra pequeña: solo cambia el texto
       } else {
         const r = document.createRange();
         r.setStart(f.node, f.match.index);
@@ -773,7 +835,7 @@ function attachDietaSelect(div, label, box){
         if(newText){
           r.insertNode(smallFont(newText));
         } else if(!f.node.textContent){
-          // quitar la dieta sin dejar restos: etiquetas vacías ni el salto de línea que la seguía
+          // quitar la línea sin dejar restos: etiquetas vacías ni el salto de línea que la seguía
           let top = f.node;
           while(top.parentNode && top.parentNode !== div &&
                 !top.parentNode.textContent && !top.parentNode.querySelector('br')){
@@ -795,7 +857,7 @@ function attachDietaSelect(div, label, box){
     }
     div.dispatchEvent(new Event('input', { bubbles: true }));   // guardar + comprobar espacio
     sync();
-    if(select.value !== wanted) setStatus('No cabe la dieta en OTROS (límite de espacio)', 'err');
+    if(select.value !== wanted) setStatus('No cabe ' + prefijo + ' en OTROS (límite de espacio)', 'err');
   });
   div.addEventListener('input', sync);
   sync();

@@ -170,6 +170,9 @@
   /* ===== VÍA con letra más pequeña en las opciones combinadas (salin / NPT) ===== */
   .via-select.combinada{ font-size:.72rem; }
 
+  /* ===== O2: azul celeste claro cuando hay un tipo seleccionado ===== */
+  .field select.o2-select.con-valor{ background-color:#c9edfb; }
+
   /* ===== DIETA dentro de OTROS ===== */
   .field label.otros-label{ display:flex; align-items:center; justify-content:space-between; gap:6px; }
   .otros-selects{ display:flex; gap:4px; align-items:center; }
@@ -263,7 +266,7 @@
 </div>
 
 <script>
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyRf0F6sUdD7s2cHJqqd3cvRWUhbdiF97He2fcPEmiPtHRqz0lnoeTZjWzjDbKQ82A/exec';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzd7dRpfphmbR6TPzag6nC-H7n6EQ7FttFnFDBztS3IAuXP75njnjC69jLkbehwq_orFg/exec';
 
 const FIELD_LABELS = {
   nombre: 'Nombre (edad)',
@@ -288,11 +291,16 @@ const ESPECIALIDAD_COLORS = {
   DER: '#f0d6ff', ORL: '#e3ffd6', NEFR: '#ffe0d6'
 };
 
-const VIA_TIPOS = ['', 'VVP', 'VVC', 'VO', 'PICC', 'Reservorio', 'VVP salin', 'VVC salin', 'VVP+NPT', 'VVC+NPT'];
+const VIA_TIPOS = ['', 'VVP', 'VVC', 'VO', 'PICC', 'Port-a-cath', 'VP salin', 'VC salin', 'VP+NPT', 'VC+NPT'];
 const VIA_COLORS = {
-  VVP: '#d6ffe0', VVC: '#d6ebff', VO: '#e6e6e6', PICC: '#ffe4c7', RESERVORIO: '#ffd6d6',
-  'VVP SALIN': '#d6ffe0', 'VVC SALIN': '#d6ebff',
-  'VVP+NPT': '#fff0b3', 'VVC+NPT': '#fff0b3'
+  VVP: '#d6ffe0', 'VP SALIN': '#d6ffe0', 'VP+NPT': '#d6ffe0',     // VP = mismo verde que VVP
+  VVC: '#d6ebff', 'VC SALIN': '#d6ebff', 'VC+NPT': '#d6ebff',     // VC = mismo azul que VVC
+  VO: '#e6e6e6', PICC: '#ffe4c7', 'PORT-A-CATH': '#ffd6d6'
+};
+// Nombres antiguos que pueda haber ya escritos en el Sheet -> nombre actual
+const VIA_ANTIGUAS = {
+  'reservorio': 'Port-a-cath', 'porta': 'Port-a-cath', 'port-a-cath': 'Port-a-cath',
+  'vvp salin': 'VP salin', 'vvc salin': 'VC salin', 'vvp+npt': 'VP+NPT', 'vvc+npt': 'VC+NPT'
 };
 
 // Texto sin tildes, en minúsculas y con espacios simples (para comparar sin fallos)
@@ -569,7 +577,7 @@ function renderBed(roomCode, bedLetter, bed){
 
 function parseSvValue(raw){
   raw = (raw || '').toString().trim();
-  if(/^control\s*de\s*diuresis$/i.test(raw) || /^control\s*de\s*diur[eé]sis$/i.test(raw)) return { fecha: '', tipo: '', cd: true };
+  if(/^control\s*(de\s*)?diur[eé]sis$/i.test(raw)) return { fecha: '', tipo: '', cd: true };
   const m = raw.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
   if(m) return { fecha: m[1].trim(), tipo: m[2].trim(), cd: false };
   return { fecha: raw, tipo: '', cd: false };
@@ -626,7 +634,7 @@ function makeSvField(roomCode, rawValue, checkValue){
   function trigger(){
     box.classList.add('dirty'); box.classList.remove('saved');
     scheduleSave(roomCode, 'svCheck', svCheckbox.checked, box);
-    const valor = cdCheckbox.checked ? 'Control de diuresis' : composeSvValue(dateInput.value, svCheckbox.checked ? 'Implantación' : 'Extracción');
+    const valor = cdCheckbox.checked ? 'Control diuresis' : composeSvValue(dateInput.value, svCheckbox.checked ? 'Implantación' : 'Extracción');
     scheduleSave(roomCode, 'svFechaExtra', valor, box);
   }
   dateInput.addEventListener('input', trigger);
@@ -688,7 +696,7 @@ function makeField(roomCode, field, value, htmlValue, isRich, grow, isInlineName
     VIA_TIPOS.forEach(opt => {
       const o = document.createElement('option');
       o.value = opt; o.textContent = opt || '—';
-      if(norm(value) === norm(opt)) o.selected = true;
+      if(norm(VIA_ANTIGUAS[norm(value)] || value) === norm(opt)) o.selected = true;
       input.appendChild(o);
     });
     applyViaColor(input);
@@ -757,12 +765,14 @@ function makeO2Field(roomCode, bed, otrosDiv){
     select.appendChild(o);
   });
   let lastSaved = select.value;
+  select.classList.toggle('con-valor', !!select.value);
   select.addEventListener('change', () => {
     const val = select.value;
+    select.classList.toggle('con-valor', !!val);
     box.classList.add('dirty'); box.classList.remove('saved', 'error');
     scheduleSave(roomCode, 'o2', val, box,
       () => { lastSaved = val; },
-      () => { select.value = lastSaved; });
+      () => { select.value = lastSaved; select.classList.toggle('con-valor', !!lastSaved); });
   });
   box.appendChild(select);
   return box;
@@ -804,6 +814,7 @@ function attachLineSelect(div, host, prefijo, prefijoPatron, opciones, placehold
   function sync(){
     const f = findLinea();
     select.value = f ? opcionDe(f.match) : '';
+    select.classList.toggle('con-valor', !!select.value);
   }
   function smallFont(text){
     const el = document.createElement('font');

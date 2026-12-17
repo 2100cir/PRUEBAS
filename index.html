@@ -266,7 +266,7 @@
 </div>
 
 <script>
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyXifm4SiPztW8vV06jAFRYir2xwEyiktzG96I8e5lqop6jSPRUqtE_OEXN7PySQKY/exec';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby07heFxd6cZLZzoGfyW3Li1iT7yLyjIgD7Z2RNz2jfOVKHip14Hcq5rTJr9DD5pms/exec';
 
 const FIELD_LABELS = {
   nombre: 'Nombre (edad)',
@@ -681,6 +681,7 @@ function makeField(roomCode, field, value, htmlValue, isRich, grow, isInlineName
 
     box.appendChild(div);
     attachCapacity(div, field, box);
+    if(field === 'pte' || field === 'otros') attachCuartaLineaPequena(div);
     if(field === 'otros') attachOtrosSelects(div, label);
     return box;
   }
@@ -1248,6 +1249,133 @@ function attachOverflowGuard(div, box){
 
   updateCounter();
   box.appendChild(counter);
+}
+
+// ===== 4ª LÍNEA EN LETRA PEQUEÑA (PENDIENTE y OTROS) =====
+// En el Sheet caben 3 líneas con letra normal; una cuarta solo se lee entera al imprimir si va con
+// la letra más pequeña de la web. Por eso, en cuanto el texto llega a una 4ª línea (por salto de
+// línea o porque el texto ajusta), todo lo que cae en esa línea pasa automáticamente a letra
+// pequeña. Si luego el texto vuelve a ocupar 3 líneas o menos, recupera su tamaño original.
+const LINEA_PEQUENA = 4;
+
+function attachCuartaLineaPequena(div){
+  let ocupado = false;
+  div.addEventListener('input', () => {
+    if(ocupado) return;
+    ocupado = true;
+    try{
+      const caret = getCaretOffset(div);
+      const quitado = quitarForzado(div);
+      const inicio = inicioDeLinea(div, LINEA_PEQUENA);
+      const puesto = inicio >= 0 ? forzarPequena(div, inicio) : false;
+      if((quitado || puesto) && caret !== null) setCaretOffset(div, caret);
+    } finally { ocupado = false; }
+  });
+}
+
+// Desplazamiento (en caracteres de texto) donde empieza la línea n (1 = primera), o -1 si no existe.
+// Una línea nueva empieza tras un salto (<br>, bloque o \n) o cuando el texto vuelve al margen izquierdo.
+// Los bloques vacíos que crea el navegador sin contenido no cuentan como línea.
+function inicioDeLinea(div, n){
+  const walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  const range = document.createRange();
+  let linea = 1, offset = 0, prevLeft = null, alInicio = true, empezado = false, pendiente = false, node;
+  function salto(){ linea++; prevLeft = null; alInicio = true; }
+  function aplicarPendiente(){ if(pendiente){ salto(); pendiente = false; } }
+  while((node = walker.nextNode())){
+    if(node.nodeType === Node.ELEMENT_NODE){
+      const tag = node.nodeName;
+      if(tag === 'BR'){
+        aplicarPendiente();
+        const p = node.parentNode;
+        const marcador = p !== div && (p.nodeName === 'DIV' || p.nodeName === 'P') && p.childNodes.length === 1;
+        if(!marcador) salto();           // salto dentro del contenido
+        empezado = true;
+      } else if((tag === 'DIV' || tag === 'P') && empezado){
+        pendiente = true;                // se cuenta como línea nueva solo si tiene contenido
+      }
+      continue;
+    }
+    const t = node.textContent;
+    for(let i = 0; i < t.length; i++){
+      if(t[i] === '\n'){ aplicarPendiente(); salto(); empezado = true; offset++; continue; }
+      range.setStart(node, i); range.setEnd(node, i + 1);
+      const rc = range.getClientRects()[0];
+      if(!rc){ offset++; continue; }
+      aplicarPendiente();
+      empezado = true;
+      if(!alInicio && prevLeft !== null && rc.left < prevLeft - 0.5) linea++;   // salto por ajuste de línea
+      alInicio = false; prevLeft = rc.left;
+      if(linea === n) return offset;
+      offset++;
+    }
+  }
+  return -1;
+}
+
+// Quita la letra pequeña puesta automáticamente (el texto recupera el tamaño que tenía)
+function quitarForzado(div){
+  const forzados = div.querySelectorAll('font[data-f4]');
+  if(!forzados.length) return false;
+  forzados.forEach(f => {
+    while(f.firstChild) f.parentNode.insertBefore(f.firstChild, f);
+    f.remove();
+  });
+  div.normalize();
+  return true;
+}
+
+// Pone en letra pequeña todo el texto desde el carácter `inicio` hasta el final. Cada trozo de
+// texto se envuelve por separado, sin partir ni mover los bloques del campo.
+function forzarPequena(div, inicio){
+  const walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT);
+  const nodos = [];
+  let n;
+  while((n = walker.nextNode())) nodos.push(n);
+  let acc = 0, hecho = false;
+  nodos.forEach(nodo => {
+    const len = nodo.textContent.length;
+    if(acc + len > inicio){
+      const objetivo = inicio > acc ? nodo.splitText(inicio - acc) : nodo;
+      if(objetivo.textContent.length){
+        const w = document.createElement('font');
+        w.setAttribute('size', '1');
+        w.setAttribute('data-f4', '1');
+        objetivo.parentNode.replaceChild(w, objetivo);
+        w.appendChild(objetivo);
+        hecho = true;
+      }
+    }
+    acc += len;
+  });
+  return hecho;
+}
+
+function getCaretOffset(div){
+  const sel = window.getSelection();
+  if(!sel || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  if(!div.contains(r.startContainer)) return null;
+  const pre = document.createRange();
+  pre.selectNodeContents(div);
+  pre.setEnd(r.startContainer, r.startOffset);
+  return pre.toString().length;
+}
+
+function setCaretOffset(div, off){
+  const walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT);
+  let acc = 0, node, dest = null;
+  while((node = walker.nextNode())){
+    const len = node.textContent.length;
+    if(off <= acc + len){ dest = { node, pos: off - acc }; break; }
+    acc += len;
+  }
+  const r = document.createRange();
+  if(dest) r.setStart(dest.node, dest.pos);
+  else { r.selectNodeContents(div); r.collapse(false); }
+  r.collapse(true);
+  const sel = window.getSelection();
+  sel.removeAllRanges(); sel.addRange(r);
 }
 
 function extractRuns(root){

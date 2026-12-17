@@ -312,7 +312,7 @@ function norm(s){
 const DIETAS_BASE = ['líquida', 'semiblanda', 'blanda', 'basal'];
 const DIETAS_EXTRA = ['', ' coro', ' dm', ' prot hepática', ' prot renal'];
 // Pasos previos a la dieta líquida (sin variantes): van al principio del desplegable
-const DIETAS_PREVIAS = ['líquidos claros', 'tolerancia'];
+const DIETAS_PREVIAS = ['absoluta', 'líquidos claros', 'tolerancia'];
 const DIETAS = DIETAS_PREVIAS.slice();
 DIETAS_BASE.forEach(b => DIETAS_EXTRA.forEach(x => DIETAS.push(b + x)));
 

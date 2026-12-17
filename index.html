@@ -266,7 +266,7 @@
 </div>
 
 <script>
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby07heFxd6cZLZzoGfyW3Li1iT7yLyjIgD7Z2RNz2jfOVKHip14Hcq5rTJr9DD5pms/exec';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzd7dRpfphmbR6TPzag6nC-H7n6EQ7FttFnFDBztS3IAuXP75njnjC69jLkbehwq_orFg/exec';
 
 const FIELD_LABELS = {
   nombre: 'Nombre (edad)',
@@ -311,7 +311,9 @@ function norm(s){
 // ===== DIETAS (desplegable dentro de OTROS) =====
 const DIETAS_BASE = ['líquida', 'semiblanda', 'blanda', 'basal'];
 const DIETAS_EXTRA = ['', ' coro', ' dm', ' prot hepática', ' prot renal'];
-const DIETAS = [];
+// Pasos previos a la dieta líquida (sin variantes): van al principio del desplegable
+const DIETAS_PREVIAS = ['líquidos claros', 'tolerancia'];
+const DIETAS = DIETAS_PREVIAS.slice();
 DIETAS_BASE.forEach(b => DIETAS_EXTRA.forEach(x => DIETAS.push(b + x)));
 
 // Tipos de oxígeno (desplegable "O2" dentro de OTROS)

@@ -135,12 +135,15 @@
   }
   .char-counter.over{ color:#b3261e; font-weight:700; }
   .row2{ display:grid; grid-template-columns: auto 1fr; gap:8px; }
-  .row3{ display:grid; grid-template-columns: minmax(0,1.1fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,2fr); gap:6px; }
+  .row3{ display:grid; grid-template-columns: minmax(0,1.1fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,.62fr) minmax(0,2fr); gap:6px; }
+  .row3.sin-litros{ grid-template-columns: minmax(0,1.1fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,2fr); }
   @media (max-width:560px){
-    .row3{ grid-template-columns: 1fr 1fr 1fr; }
+    .row3{ grid-template-columns: 1.1fr 1fr 1.2fr .8fr; }
+    .row3.sin-litros{ grid-template-columns: 1fr 1fr 1fr; }
     .row3 > :last-child{ grid-column: 1 / -1; }
   }
-
+  .field select.litros-select{ padding-left:4px; padding-right:4px; }
+  .field select.litros-select:disabled{ opacity:.55; }
   .field.dirty input, .field.dirty select, .field.dirty .rich-field{
     border-color:#b4790f; background:#fff8ec;
   }
@@ -171,7 +174,7 @@
   .via-select.combinada{ font-size:.72rem; }
 
   /* ===== O2: azul celeste claro cuando hay un tipo seleccionado ===== */
-  .field select.o2-select.con-valor{ background-color:#c9edfb; }
+  .field select.o2-select.con-valor, .field select.litros-select.con-valor{ background-color:#c9edfb; }
 
   /* ===== DIETA dentro de OTROS ===== */
   .field label.otros-label{ display:flex; align-items:center; justify-content:space-between; gap:6px; }
@@ -266,7 +269,7 @@
 </div>
 
 <script>
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwX5WajzyFaNWg2nZ7girOJyIHXrA20LXGd4-_qtMcYeqdcQlCSfZVG7FUKfANXkoU/exec';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyA5ff-OrBwjxXOn3mxj9a_mMrny0V8xpzyjwTyZ1dO0CJYM4GiKcnXPHNoHdKk5A/exec';
 
 const FIELD_LABELS = {
   nombre: 'Nombre (edad)',
@@ -319,6 +322,8 @@ DIETAS_BASE.forEach(b => DIETAS_EXTRA.forEach(x => DIETAS.push(b + x)));
 
 // Tipos de oxígeno (desplegable "O2" dentro de OTROS)
 const O2_TIPOS = ['GN', 'VMK', 'Reservorio'];
+// Litros de O2 (celda propia junto al O2)
+const LITROS_TIPOS = ['2L', '3L', '4L', '5L', '6L', '7L', '8L', '9L', '10L'];
 
 // Detecta "<prefijo>: <tipo>" en el texto (también el que ya estaba escrito a mano)
 function lineaRegex(prefijoPatron, opciones){
@@ -568,7 +573,10 @@ function renderBed(roomCode, bedLetter, bed){
   row3.appendChild(makeField(roomCode, 'viaFecha', bed.viaFecha));
   // El O2 está entre la fecha de la vía y el SV; su valor se guarda en OTROS ("O2: GN")
   const otrosBox = makeField(roomCode, 'otros', bed.otros, bed.otrosHtml);
-  row3.appendChild(makeO2Field(roomCode, bed, otrosBox.querySelector('.rich-field')));
+  const o2Box = makeO2Field(roomCode, bed, otrosBox.querySelector('.rich-field'));
+  row3.appendChild(o2Box);
+  const litrosBox = makeLitrosField(roomCode, bed, o2Box);
+  if(litrosBox) row3.appendChild(litrosBox); else row3.classList.add('sin-litros');
   row3.appendChild(makeSvField(roomCode, bed.svFechaExtra, bed.svCheck));
   wrap.appendChild(row3);
 
@@ -876,6 +884,54 @@ function attachLineSelect(div, host, prefijo, prefijoPatron, opciones, placehold
   });
   div.addEventListener('input', sync);
   sync();
+}
+
+// Litros de O2: desplegable de 2L a 10L en su propia celda, junto al O2.
+// Se desactiva (y se vacía) cuando el O2 queda en blanco.
+function makeLitrosField(roomCode, bed, o2Box){
+  if(!Object.prototype.hasOwnProperty.call(bed, 'o2Litros')) return null;   // hoja sin celda de litros
+  const quitaEspacios = s => norm(s).replace(/\s+/g, '');
+  const box = document.createElement('div');
+  box.className = 'field';
+  const label = document.createElement('label');
+  label.textContent = 'Litros';
+  box.appendChild(label);
+
+  const select = document.createElement('select');
+  select.className = 'litros-select';
+  const actual = String(bed.o2Litros || '').trim();
+  const opciones = [''].concat(LITROS_TIPOS);
+  if(actual && !opciones.some(o => quitaEspacios(o) === quitaEspacios(actual))) opciones.push(actual);   // no perder un valor raro del Sheet
+  opciones.forEach(opt => {
+    const o = document.createElement('option');
+    o.value = opt; o.textContent = opt || '—';
+    if(actual && quitaEspacios(actual) === quitaEspacios(opt)) o.selected = true;
+    select.appendChild(o);
+  });
+  box.appendChild(select);
+
+  const o2Select = o2Box.querySelector('select');
+  let lastSaved = select.value;
+  function actualizar(){
+    const hayO2 = !!(o2Select && o2Select.value);
+    select.disabled = !hayO2 && !select.value;
+    select.classList.toggle('con-valor', !!select.value);
+  }
+  function guardar(val){
+    box.classList.add('dirty'); box.classList.remove('saved', 'error');
+    scheduleSave(roomCode, 'o2Litros', val, box,
+      () => { lastSaved = val; },
+      () => { select.value = lastSaved; actualizar(); });
+  }
+  select.addEventListener('change', () => { actualizar(); guardar(select.value); });
+  if(o2Select){
+    o2Select.addEventListener('change', () => {
+      if(!o2Select.value && select.value){ select.value = ''; guardar(''); }   // sin O2 no hay litros
+      actualizar();
+    });
+  }
+  actualizar();
+  return box;
 }
 
 function makeAlergiaRow(roomCode, siNoValue, detalleValue, detalleHtml){
